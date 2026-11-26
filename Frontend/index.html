@@ -1,0 +1,339 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Netskale | Intelligent Scheduling</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Navigation -->
+    <header class="navbar">
+        <a href="#" class="logo">Netskale<span>.</span></a>
+
+        <nav>
+            <a href="#home">Home</a>
+            <a href="#services">Services</a>
+            <a href="#booking">Book Appointment</a>
+            <a href="#dashboard">Dashboard</a>
+        </nav>
+
+        <div class="nav-buttons">
+            <button class="btn btn-outline" id="loginBtn">Login</button>
+            <button class="btn btn-primary" id="registerBtn">Get Started</button>
+        </div>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero" id="home">
+        <div class="hero-content">
+            <span class="tag">SMART APPOINTMENT PLATFORM</span>
+
+            <h1>Make time for<br>
+                <span>what matters.</span>
+            </h1>
+
+            <p>
+                Book appointments effortlessly.
+                Manage your schedule smarter.
+                Experience simple and convenient scheduling
+                with Netskale.
+            </p>
+
+            <div class="hero-buttons">
+                <a href="#booking" class="btn btn-primary">
+                    Book an Appointment
+                </a>
+
+                <a href="#services" class="btn btn-outline">
+                    Explore Services
+                </a>
+            </div>
+
+            <div class="hero-stats">
+                <div>
+                    <h3>Simple</h3>
+                    <p>Easy booking</p>
+                </div>
+
+                <div>
+                    <h3>Smart</h3>
+                    <p>Schedule management</p>
+                </div>
+
+                <div>
+                    <h3>Secure</h3>
+                    <p>Designed for privacy</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="hero-visual">
+            <div class="schedule-card">
+                <div class="schedule-top">
+                    <div>
+                        <span class="small-label">YOUR SCHEDULE</span>
+                        <h2>Upcoming Schedule</h2>
+                    </div>
+                    <span class="calendar-icon">▦</span>
+                </div>
+
+                <div class="schedule-item">
+                    <div class="schedule-date">
+                        <span>MON</span>
+                        <strong>10</strong>
+                    </div>
+                    <div class="schedule-details">
+                        <h4>Consultation</h4>
+                        <p>10:00 AM - 10:30 AM</p>
+                    </div>
+                    <span class="status">Confirmed</span>
+                </div>
+
+                <div class="schedule-item">
+                    <div class="schedule-date">
+                        <span>TUE</span>
+                        <strong>11</strong>
+                    </div>
+                    <div class="schedule-details">
+                        <h4>Service Appointment</h4>
+                        <p>11:30 AM - 12:00 PM</p>
+                    </div>
+                    <span class="status">Confirmed</span>
+                </div>
+
+                <div class="schedule-item">
+                    <div class="schedule-date">
+                        <span>WED</span>
+                        <strong>12</strong>
+                    </div>
+                    <div class="schedule-details">
+                        <h4>Follow-up</h4>
+                        <p>02:00 PM - 02:30 PM</p>
+                    </div>
+                    <span class="status pending">Pending</span>
+                </div>
+
+                <div class="schedule-footer">
+                    <span>Schedule overview</span>
+                    <span>→</span>
+                </div>
+            </div>
+
+            <div class="floating-badge">
+                <span>✓</span>
+                Appointment made easy
+            </div>
+        </div>
+    </section>
+
+    <!-- Services Section -->
+    <section class="services section" id="services">
+        <div class="section-heading">
+            <span class="tag">OUR SERVICES</span>
+            <h2>Scheduling made simple</h2>
+            <p>Explore the services and schedule your appointment.</p>
+        </div>
+
+        <div class="service-grid">
+            <article class="service-card">
+                <div class="service-icon">✦</div>
+                <h3>Consultation</h3>
+                <p>Schedule professional consultations
+                   at a convenient time.</p>
+                <a href="#booking" class="service-link">
+                    Book now →
+                </a>
+            </article>
+
+            <article class="service-card">
+                <div class="service-icon">◷</div>
+                <h3>Service Booking</h3>
+                <p>Reserve a service appointment
+                   through a simple process.</p>
+                <a href="#booking" class="service-link">
+                    Book now →
+                </a>
+            </article>
+
+            <article class="service-card">
+                <div class="service-icon">♧</div>
+                <h3>Follow-up</h3>
+                <p>Plan your follow-up appointment
+                   and stay on schedule.</p>
+                <a href="#booking" class="service-link">
+                    Book now →
+                </a>
+            </article>
+        </div>
+    </section>
+
+    <!-- Booking Section -->
+    <section class="booking-section section" id="booking">
+        <div class="booking-info">
+            <span class="tag">ONLINE BOOKING</span>
+            <h2>Book your appointment</h2>
+            <p>
+                Choose your service, select your preferred
+                date and time, and submit your appointment.
+            </p>
+
+            <ul>
+                <li>Easy appointment scheduling</li>
+                <li>Choose your preferred date</li>
+                <li>Manage appointments in one place</li>
+            </ul>
+        </div>
+
+        <div class="booking-card">
+            <h3>Appointment Details</h3>
+
+            <form id="bookingForm">
+
+                <label for="customerName">Full Name</label>
+                <input type="text" id="customerName"
+                    placeholder="Enter your full name" required>
+
+                <label for="customerEmail">Email Address</label>
+                <input type="email" id="customerEmail"
+                    placeholder="Enter your email" required>
+
+                <label for="serviceType">Select Service</label>
+                <select id="serviceType" required>
+                    <option value="">Choose a service</option>
+                    <option value="Consultation">Consultation</option>
+                    <option value="Service Booking">Service Booking</option>
+                    <option value="Follow-up">Follow-up</option>
+                </select>
+
+                <label for="appointmentDate">Appointment Date</label>
+                <input type="date" id="appointmentDate" required>
+
+                <label for="appointmentTime">Appointment Time</label>
+                <select id="appointmentTime" required>
+                    <option value="">Select time</option>
+                    <option value="09:00 AM">09:00 AM</option>
+                    <option value="10:00 AM">10:00 AM</option>
+                    <option value="11:00 AM">11:00 AM</option>
+                    <option value="12:00 PM">12:00 PM</option>
+                    <option value="02:00 PM">02:00 PM</option>
+                    <option value="03:00 PM">03:00 PM</option>
+                    <option value="04:00 PM">04:00 PM</option>
+                </select>
+
+                <label for="appointmentNotes">Additional Notes</label>
+                <textarea id="appointmentNotes"
+                    placeholder="Any additional information"
+                    rows="3"></textarea>
+
+                <button type="submit" class="btn btn-primary full-btn">
+                    Submit Appointment
+                </button>
+            </form>
+
+            <p id="bookingMessage" class="booking-message"></p>
+        </div>
+    </section>
+
+    <!-- Dashboard Section -->
+    <section class="dashboard section" id="dashboard">
+        <div class="section-heading">
+            <span class="tag">DASHBOARD</span>
+            <h2>Appointment Overview</h2>
+            <p>View appointments created in this demo.</p>
+        </div>
+
+        <div class="dashboard-stats">
+            <div class="stat-card">
+                <span>Total Appointments</span>
+                <h3 id="totalAppointments">0</h3>
+            </div>
+
+            <div class="stat-card">
+                <span>Confirmed</span>
+                <h3 id="confirmedAppointments">0</h3>
+            </div>
+
+            <div class="stat-card">
+                <span>Pending</span>
+                <h3 id="pendingAppointments">0</h3>
+            </div>
+        </div>
+
+        <div class="appointment-table-wrapper">
+            <h3>Your Appointments</h3>
+
+            <div id="appointmentsList">
+                <p class="empty-message">
+                    No appointments have been booked yet.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Login Modal -->
+    <div class="modal" id="loginModal">
+        <div class="modal-content">
+            <button class="close-btn" data-close="loginModal">×</button>
+            <h2>Welcome Back</h2>
+            <p>Login interface demo</p>
+
+            <form id="loginForm">
+                <label for="loginEmail">Email</label>
+                <input type="email" id="loginEmail"
+                    placeholder="Enter email" required>
+
+                <label for="loginPassword">Password</label>
+                <input type="password" id="loginPassword"
+                    placeholder="Enter password" required>
+
+                <button class="btn btn-primary full-btn" type="submit">
+                    Login
+                </button>
+            </form>
+            <p id="loginMessage"></p>
+        </div>
+    </div>
+
+    <!-- Registration Modal -->
+    <div class="modal" id="registerModal">
+        <div class="modal-content">
+            <button class="close-btn" data-close="registerModal">×</button>
+            <h2>Create Account</h2>
+            <p>Registration interface demo</p>
+
+            <form id="registerForm">
+                <label for="registerName">Full Name</label>
+                <input type="text" id="registerName"
+                    placeholder="Enter your name" required>
+
+                <label for="registerEmail">Email</label>
+                <input type="email" id="registerEmail"
+                    placeholder="Enter email" required>
+
+                <label for="registerPassword">Password</label>
+                <input type="password" id="registerPassword"
+                    placeholder="Create password" required>
+
+                <button class="btn btn-primary full-btn" type="submit">
+                    Register
+                </button>
+            </form>
+            <p id="registerMessage"></p>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <a href="#home" class="logo">Netskale<span>.</span></a>
+        <p>Intelligent scheduling. Simple experiences.</p>
+        <p class="copyright">
+            © 2026 Netskale. Capstone project.
+        </p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
