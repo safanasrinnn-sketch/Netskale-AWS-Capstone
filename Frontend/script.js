@@ -1,9 +1,11 @@
-
 /* =========================================
-   NETSKALE - FRONTEND DEMO
+   NETSKALE - AWS FRONTEND
    ========================================= */
 
-// HTML elements
+// =========================================
+// HTML ELEMENTS
+// =========================================
+
 const bookingForm = document.getElementById("bookingForm");
 const bookingMessage = document.getElementById("bookingMessage");
 const appointmentsList = document.getElementById("appointmentsList");
@@ -12,113 +14,592 @@ const totalAppointments = document.getElementById("totalAppointments");
 const confirmedAppointments = document.getElementById("confirmedAppointments");
 const pendingAppointments = document.getElementById("pendingAppointments");
 
-const loginModal = document.getElementById("loginModal");
-const registerModal = document.getElementById("registerModal");
+const appointmentDateInput = document.getElementById("appointmentDate");
 
-// Buttons
 const loginBtn = document.getElementById("loginBtn");
 const registerBtn = document.getElementById("registerBtn");
 
-// Demo appointment storage
-let appointments = JSON.parse(
-    localStorage.getItem("netskaleAppointments") || "[]"
-);
+// =========================================
+// AWS API CONFIGURATION
+// =========================================
 
-// Set minimum booking date to today
-const appointmentDateInput = document.getElementById("appointmentDate");
+const API_BASE_URL =
+    "https://20fqifvble.execute-api.ap-southeast-2.amazonaws.com";
+
+let appointments = [];
+
+// =========================================
+// DATE CONFIGURATION
+// =========================================
 
 const today = new Date();
+
 const localToday = new Date(
     today.getTime() - today.getTimezoneOffset() * 60000
 ).toISOString().split("T")[0];
 
 appointmentDateInput.min = localToday;
 
+// =========================================
+// AMAZON COGNITO CONFIGURATION
+// =========================================
+
+const COGNITO_DOMAIN =
+    "https://ap-southeast-2wahywlfhb.auth.ap-southeast-2.amazoncognito.com";
+
+const COGNITO_CLIENT_ID =
+    "4cud8g9egar4kk4p6krepa2ov5";
+
+const REDIRECT_URI =
+    "https://dky1duf17k6pc.cloudfront.net";
 
 // =========================================
-// OPEN MODALS
+// AUTHENTICATION TOKEN
+// =========================================
+
+function getIdToken() {
+
+    return localStorage.getItem("netskale_id_token");
+
+}
+// =========================================
+// CHECK ADMIN ROLE FROM COGNITO ID TOKEN
+// =========================================
+
+function isAdminUser() {
+
+    const idToken = getIdToken();
+
+    if (!idToken) {
+        return false;
+    }
+
+    try {
+
+        const payload = idToken.split(".")[1];
+
+        const decodedPayload = JSON.parse(
+            atob(
+                payload.replace(/-/g, "+").replace(/_/g, "/")
+            )
+        );
+
+        const groups = decodedPayload["cognito:groups"] || [];
+
+        return groups.includes("Admins");
+
+    } catch (error) {
+
+        console.error("Unable to read user groups:", error);
+
+        return false;
+
+    }
+
+}
+
+// =========================================
+// AUTHENTICATED API REQUEST
+// =========================================
+
+async function apiFetch(url, options = {}) {
+
+    const idToken = getIdToken();
+
+    if (!idToken) {
+
+        throw new Error("Please login to access appointments.");
+
+    }
+
+    const headers = {
+
+        ...(options.headers || {}),
+
+        Authorization: `Bearer ${idToken}`
+
+    };
+
+    return fetch(url, {
+
+        ...options,
+
+        headers
+
+    });
+
+}
+
+// =========================================
+// LOGIN STATUS AND LOGOUT
+// =========================================
+
+function updateAuthUI() {
+
+    const idToken = getIdToken();
+
+    if (idToken) {
+
+        loginBtn.style.display = "none";
+        registerBtn.style.display = "none";
+
+        let logoutBtn = document.getElementById("logoutBtn");
+
+        if (!logoutBtn) {
+
+            logoutBtn = document.createElement("button");
+
+            logoutBtn.id = "logoutBtn";
+            logoutBtn.className = "btn btn-outline";
+            logoutBtn.textContent = "Logout";
+
+            loginBtn.parentElement.appendChild(logoutBtn);
+
+            logoutBtn.addEventListener("click", function () {
+
+                logoutFromCognito();
+
+            });
+
+        }
+
+    } else {
+
+        loginBtn.style.display = "";
+        registerBtn.style.display = "";
+
+        const logoutBtn = document.getElementById("logoutBtn");
+
+        if (logoutBtn) {
+
+            logoutBtn.remove();
+
+        }
+
+    }
+
+}
+
+// =========================================
+// LOGOUT
+// =========================================
+
+function logoutFromCognito() {
+
+    localStorage.removeItem("netskale_id_token");
+    localStorage.removeItem("netskale_access_token");
+    localStorage.removeItem("cognito_pkce_verifier");
+    localStorage.removeItem("cognito_state");
+
+    const logoutURL = new URL(COGNITO_DOMAIN + "/logout");
+
+    logoutURL.searchParams.set("client_id", COGNITO_CLIENT_ID);
+    logoutURL.searchParams.set("logout_uri", REDIRECT_URI);
+
+    window.location.href = logoutURL.toString();
+
+}
+
+// =========================================
+// GENERATE RANDOM STRING FOR PKCE
+// =========================================
+
+function generateRandomString(length) {
+
+    const charset =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+    const randomValues = new Uint8Array(length);
+
+    crypto.getRandomValues(randomValues);
+
+    return Array.from(randomValues)
+
+        .map(function (value) {
+
+            return charset[value % charset.length];
+
+        })
+
+        .join("");
+
+}
+
+// =========================================
+// BASE64 URL CONVERSION
+// =========================================
+
+function base64URL(arrayBuffer) {
+
+    const bytes = new Uint8Array(arrayBuffer);
+
+    let binary = "";
+
+    bytes.forEach(function (byte) {
+
+        binary += String.fromCharCode(byte);
+
+    });
+
+    return btoa(binary)
+
+        .replace(/\+/g, "-")
+
+        .replace(/\//g, "_")
+
+        .replace(/=+$/, "");
+
+}
+
+// =========================================
+// GENERATE PKCE CHALLENGE
+// =========================================
+
+async function generateCodeChallenge(verifier) {
+
+    const encoder = new TextEncoder();
+
+    const data = encoder.encode(verifier);
+
+    const digest = await crypto.subtle.digest("SHA-256", data);
+
+    return base64URL(digest);
+
+}
+
+// =========================================
+// REDIRECT TO COGNITO
+// =========================================
+
+async function redirectToCognito() {
+
+    const verifier = generateRandomString(64);
+
+    const state = generateRandomString(32);
+
+    const challenge = await generateCodeChallenge(verifier);
+
+    localStorage.setItem("cognito_pkce_verifier", verifier);
+
+    localStorage.setItem("cognito_state", state);
+
+    const authURL = new URL(COGNITO_DOMAIN + "/oauth2/authorize");
+
+    authURL.searchParams.set("client_id", COGNITO_CLIENT_ID);
+
+    authURL.searchParams.set("response_type", "code");
+
+    authURL.searchParams.set("scope", "openid email");
+
+    authURL.searchParams.set("redirect_uri", REDIRECT_URI);
+
+    authURL.searchParams.set("code_challenge", challenge);
+
+    authURL.searchParams.set("code_challenge_method", "S256");
+
+    authURL.searchParams.set("state", state);
+
+    window.location.href = authURL.toString();
+
+}
+
+// =========================================
+// LOGIN BUTTON
 // =========================================
 
 loginBtn.addEventListener("click", function () {
-    loginModal.classList.add("show");
+
+    redirectToCognito();
+
 });
+
+// =========================================
+// REGISTER BUTTON
+// =========================================
 
 registerBtn.addEventListener("click", function () {
-    registerModal.classList.add("show");
+
+    redirectToCognito();
+
 });
 
+// =========================================
+// COGNITO AUTHENTICATION CALLBACK
+// =========================================
+
+async function handleCognitoCallback() {
+
+    const urlParams = new URLSearchParams(window.location.search);
+
+    const code = urlParams.get("code");
+
+    const returnedState = urlParams.get("state");
+
+    // No authorization code means this is not a callback
+
+    if (!code) {
+
+        return;
+
+    }
+
+    const savedState = localStorage.getItem("cognito_state");
+
+    const verifier = localStorage.getItem("cognito_pkce_verifier");
+
+    // Validate state parameter
+
+    if (!savedState || returnedState !== savedState) {
+
+        alert("Authentication error: Invalid state parameter.");
+
+        return;
+
+    }
+
+    if (!verifier) {
+
+        alert("Authentication error: PKCE verifier not found.");
+
+        return;
+
+    }
+
+    try {
+
+        // Exchange authorization code for tokens
+
+        const response = await fetch(
+
+            COGNITO_DOMAIN + "/oauth2/token",
+
+            {
+
+                method: "POST",
+
+                headers: {
+
+                    "Content-Type": "application/x-www-form-urlencoded"
+
+                },
+
+                body: new URLSearchParams({
+
+                    grant_type: "authorization_code",
+
+                    client_id: COGNITO_CLIENT_ID,
+
+                    code: code,
+
+                    redirect_uri: REDIRECT_URI,
+
+                    code_verifier: verifier
+
+                })
+
+            }
+
+        );
+
+        const tokens = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+
+                tokens.error_description ||
+
+                tokens.error ||
+
+                "Token exchange failed"
+
+            );
+
+        }
+
+        // Store authentication tokens
+
+        localStorage.setItem(
+
+            "netskale_id_token",
+
+            tokens.id_token
+
+        );
+
+        localStorage.setItem(
+
+            "netskale_access_token",
+
+            tokens.access_token
+
+        );
+
+        // Remove temporary PKCE values
+
+        localStorage.removeItem("cognito_pkce_verifier");
+
+        localStorage.removeItem("cognito_state");
+
+        // Remove authorization code from URL
+
+        window.history.replaceState(
+
+            {},
+
+            document.title,
+
+            REDIRECT_URI
+
+        );
+
+        updateAuthUI();
+
+    } catch (error) {
+
+        console.error("Cognito authentication error:", error);
+
+        alert("Authentication failed. Please try again.");
+
+    }
+
+}
 
 // =========================================
 // CLOSE MODALS
 // =========================================
 
 document.querySelectorAll("[data-close]").forEach(function (button) {
+
     button.addEventListener("click", function () {
+
         const modalId = button.getAttribute("data-close");
-        document.getElementById(modalId).classList.remove("show");
+
+        const modal = document.getElementById(modalId);
+
+        if (modal) {
+
+            modal.classList.remove("show");
+
+        }
+
     });
+
 });
+
+// Close modal when clicking outside
 
 window.addEventListener("click", function (event) {
+
     if (event.target.classList.contains("modal")) {
+
         event.target.classList.remove("show");
+
     }
+
 });
 
-
 // =========================================
-// REGISTRATION DEMO
-// =========================================
-
-const registerForm = document.getElementById("registerForm");
-
-registerForm.addEventListener("submit", function (event) {
-    event.preventDefault();
-
-    const name = document.getElementById("registerName").value;
-    const registerMessage = document.getElementById("registerMessage");
-
-    registerMessage.textContent =
-        "Registration interface demo completed for " + name +
-        ". Real account creation will be connected to Amazon Cognito later.";
-
-    registerMessage.style.color = "#166534";
-
-    registerForm.reset();
-});
-
-
-// =========================================
-// LOGIN DEMO
+// LOAD APPOINTMENTS FROM AWS
 // =========================================
 
-const loginForm = document.getElementById("loginForm");
+function getDynamoValue(attribute) {
 
-loginForm.addEventListener("submit", function (event) {
-    event.preventDefault();
+    if (!attribute) {
 
-    const loginMessage = document.getElementById("loginMessage");
+        return "";
 
-    loginMessage.textContent =
-        "Login interface demo. Secure authentication will be connected to Amazon Cognito later.";
+    }
 
-    loginMessage.style.color = "#166534";
+    if (attribute.S !== undefined) {
 
-    loginForm.reset();
-});
+        return attribute.S;
 
+    }
 
-// =========================================
-// SAVE APPOINTMENTS
-// =========================================
+    if (attribute.N !== undefined) {
 
-function saveAppointments() {
-    localStorage.setItem(
-        "netskaleAppointments",
-        JSON.stringify(appointments)
-    );
+        return attribute.N;
+
+    }
+
+    return "";
+
 }
 
+// =========================================
+// FETCH APPOINTMENTS
+// =========================================
+
+async function loadAppointments() {
+
+    try {
+
+        const response = await apiFetch(
+
+            API_BASE_URL + "/appointments"
+
+        );
+
+        if (!response.ok) {
+
+            throw new Error(
+
+                "Failed to load appointments. HTTP " +
+
+                response.status
+
+            );
+
+        }
+
+        const data = await response.json();
+
+        appointments = (data.appointments || []).map(function (item) {
+
+            return {
+
+                id: getDynamoValue(item.appointmentId),
+
+                name: getDynamoValue(item.customerName),
+
+                email: getDynamoValue(item.customerEmail),
+
+                service: getDynamoValue(item.service),
+
+                date: getDynamoValue(item.appointmentDate),
+
+                time: getDynamoValue(item.appointmentTime),
+
+                status: getDynamoValue(item.status),
+
+                notes: getDynamoValue(item.notes)
+
+            };
+
+        });
+
+        ();
+
+    } catch (error) {
+
+        console.error("AWS loading error:", error);
+
+        appointmentsList.innerHTML =
+
+            '<p class="empty-message">' +
+
+            'Unable to load appointments from AWS.' +
+
+            '</p>';
+
+        appointments = [];
+
+        updateDashboard();
+
+    }
+
+}
 
 // =========================================
 // DISPLAY APPOINTMENTS
@@ -126,84 +607,143 @@ function saveAppointments() {
 
 function displayAppointments() {
 
+    const adminUser = isAdminUser();
+
     if (appointments.length === 0) {
+
         appointmentsList.innerHTML =
             '<p class="empty-message">' +
             'No appointments have been booked yet.' +
             '</p>';
 
         updateDashboard();
+
         return;
+
     }
 
     let tableHTML = `
+
         <table class="appointment-table">
+
             <thead>
+
                 <tr>
+
                     <th>Name</th>
                     <th>Service</th>
                     <th>Date</th>
                     <th>Time</th>
                     <th>Status</th>
                     <th>Action</th>
+
                 </tr>
+
             </thead>
+
             <tbody>
+
     `;
 
     appointments.forEach(function (appointment) {
 
+        let actionHTML = "—";
+
+        if (adminUser) {
+
+            actionHTML = `
+
+                <button
+
+                    type="button"
+
+                    class="cancel-btn"
+
+                    data-cancel="${escapeHTML(appointment.id)}">
+
+                    Delete
+
+                </button>
+
+            `;
+
+        }
+
         tableHTML += `
+
             <tr>
+
                 <td>${escapeHTML(appointment.name)}</td>
+
                 <td>${escapeHTML(appointment.service)}</td>
+
                 <td>${escapeHTML(appointment.date)}</td>
+
                 <td>${escapeHTML(appointment.time)}</td>
+
                 <td>
+
                     <span class="status">
+
                         ${escapeHTML(appointment.status)}
+
                     </span>
+
                 </td>
+
                 <td>
-                    <button
-                        class="cancel-btn"
-                        data-cancel="${appointment.id}">
-                        Cancel
-                    </button>
+
+                    ${actionHTML}
+
                 </td>
+
             </tr>
+
         `;
+
     });
 
     tableHTML += `
+
             </tbody>
+
         </table>
+
     `;
 
     appointmentsList.innerHTML = tableHTML;
 
     updateDashboard();
-}
 
+}
 
 // =========================================
 // BASIC HTML ESCAPING
 // =========================================
 
 function escapeHTML(value) {
+
     return String(value).replace(/[&<>"']/g, function (character) {
+
         const replacements = {
+
             "&": "&amp;",
+
             "<": "&lt;",
+
             ">": "&gt;",
+
             '"': "&quot;",
+
             "'": "&#39;"
+
         };
 
         return replacements[character];
-    });
-}
 
+    });
+
+}
 
 // =========================================
 // UPDATE DASHBOARD
@@ -214,112 +754,247 @@ function updateDashboard() {
     totalAppointments.textContent = appointments.length;
 
     const confirmed = appointments.filter(function (appointment) {
+
         return appointment.status === "Confirmed";
+
     }).length;
 
     const pending = appointments.filter(function (appointment) {
+
         return appointment.status === "Pending";
+
     }).length;
 
     confirmedAppointments.textContent = confirmed;
+
     pendingAppointments.textContent = pending;
+
 }
 
-
 // =========================================
-// BOOKING FORM
+// BOOKING FORM - AWS API
 // =========================================
 
-bookingForm.addEventListener("submit", function (event) {
+bookingForm.addEventListener("submit", async function (event) {
 
     event.preventDefault();
 
     const name = document.getElementById("customerName").value.trim();
+
     const email = document.getElementById("customerEmail").value.trim();
+
     const service = document.getElementById("serviceType").value;
+
     const date = document.getElementById("appointmentDate").value;
+
     const time = document.getElementById("appointmentTime").value;
+
     const notes = document.getElementById("appointmentNotes").value.trim();
 
-    // Demo check for an existing booking at the same time
+    // Check for duplicate time slots
+
     const slotAlreadyBooked = appointments.some(function (appointment) {
+
         return appointment.date === date &&
+
             appointment.time === time &&
+
             appointment.status !== "Cancelled";
+
     });
 
     if (slotAlreadyBooked) {
+
         bookingMessage.textContent =
-            "This demo time slot is already booked. Please choose another time.";
+
+            "This time slot is already booked. Please choose another time.";
 
         bookingMessage.style.color = "#b91c1c";
+
         return;
+
     }
 
-    const appointment = {
-        id: Date.now(),
-        name: name,
-        email: email,
+    // Appointment data for AWS
+
+    const appointmentData = {
+
+        customerName: name,
+
+        customerEmail: email,
+
         service: service,
-        date: date,
-        time: time,
-        notes: notes,
-        status: "Confirmed"
+
+        appointmentDate: date,
+
+        appointmentTime: time
+
     };
 
-    appointments.push(appointment);
+    try {
 
-    saveAppointments();
-    displayAppointments();
+        bookingMessage.textContent = "Booking your appointment...";
 
-    bookingMessage.textContent =
-        "Appointment booked successfully in this browser demo!";
+        bookingMessage.style.color = "#64748b";
 
-    bookingMessage.style.color = "#166534";
+        const response = await apiFetch(
 
-    bookingForm.reset();
+            API_BASE_URL + "/appointments",
 
-    appointmentDateInput.min = localToday;
+            {
 
-    document.getElementById("dashboard").scrollIntoView({
-        behavior: "smooth"
-    });
+                method: "POST",
+
+                headers: {
+
+                    "Content-Type": "application/json"
+
+                },
+
+                body: JSON.stringify(appointmentData)
+
+            }
+
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+
+                result.message || "Booking failed"
+
+            );
+
+        }
+
+        // Reload appointments from AWS
+
+        await loadAppointments();
+
+        bookingMessage.textContent =
+
+            "Appointment booked successfully in AWS!";
+
+        bookingMessage.style.color = "#166534";
+
+        bookingForm.reset();
+
+        appointmentDateInput.min = localToday;
+
+        document.getElementById("dashboard").scrollIntoView({
+
+            behavior: "smooth"
+
+        });
+
+    } catch (error) {
+
+        console.error("Booking error:", error);
+
+        bookingMessage.textContent =
+
+            "Unable to book appointment. Please try again.";
+
+        bookingMessage.style.color = "#b91c1c";
+
+    }
+
 });
 
-
 // =========================================
-// CANCEL APPOINTMENT
+// CANCEL APPOINTMENT - AWS API
 // =========================================
 
-appointmentsList.addEventListener("click", function (event) {
+appointmentsList.addEventListener("click", async function (event) {
 
     const cancelButton = event.target.closest("[data-cancel]");
 
     if (!cancelButton) {
+
         return;
+
     }
 
-    const appointmentId = Number(cancelButton.dataset.cancel);
+    const appointmentId = cancelButton.dataset.cancel;
 
     const confirmed = window.confirm(
-        "Are you sure you want to cancel this appointment?"
+
+        "Are you sure you want to delete this appointment and release the booking slot?"
+
     );
 
     if (!confirmed) {
+
         return;
+
     }
 
-    appointments = appointments.filter(function (appointment) {
-        return appointment.id !== appointmentId;
-    });
+    try {
 
-    saveAppointments();
-    displayAppointments();
+        cancelButton.disabled = true;
+
+        const response = await apiFetch(
+
+            API_BASE_URL + "/appointments/" +
+
+            encodeURIComponent(appointmentId),
+
+            {
+
+                method: "DELETE"
+
+            }
+
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+
+                result.message || "Cancellation failed"
+
+            );
+
+        }
+
+        // Reload the latest data from AWS
+
+        await loadAppointments();
+
+    } catch (error) {
+
+        console.error("Cancellation error:", error);
+
+        alert("Unable to cancel appointment. Please try again.");
+
+        cancelButton.disabled = false;
+
+    }
+
 });
 
-
 // =========================================
-// INITIAL DISPLAY
+// INITIALIZE NETSKALE
 // =========================================
 
-displayAppointments();
+async function initializeNetskale() {
+
+    // Process Cognito callback first
+
+    await handleCognitoCallback();
+
+    // Update login/logout buttons
+
+    updateAuthUI();
+
+    // Load appointments after callback and token storage
+
+    await loadAppointments();
+
+}
+
+initializeNetskale();

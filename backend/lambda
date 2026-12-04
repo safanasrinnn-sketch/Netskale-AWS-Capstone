@@ -1,0 +1,500 @@
+import {
+  DynamoDBClient,
+  GetItemCommand,
+  ScanCommand,
+  UpdateItemCommand,
+  TransactWriteItemsCommand
+} from "@aws-sdk/client-dynamodb";
+
+import {
+  SNSClient,
+  PublishCommand
+} from "@aws-sdk/client-sns";
+
+const client = new DynamoDBClient({});
+const snsClient = new SNSClient({});
+
+const TABLE_NAME = "NetskaleAppointments";
+const SLOT_TABLE_NAME = "NetskaleAppointmentSlots";
+
+const SNS_TOPIC_ARN =
+  "arn:aws:sns:ap-southeast-2:191772669893:NetskaleAppointmentNotifications";
+
+const headers = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS"
+};
+
+function response(statusCode, body) {
+  return {
+    statusCode,
+    headers,
+    body: JSON.stringify(body)
+  };
+}
+
+function makeId() {
+  return "APT-" + Date.now() + "-" +
+    Math.random().toString(36).substring(2, 8);
+}
+
+function makeSlotId(date, time) {
+  return date + "#" + time;
+}
+// =========================================
+// ADMIN AUTHORIZATION HELPER
+// =========================================
+
+function isAdmin(event) {
+
+  const claims =
+    event.requestContext?.authorizer?.jwt?.claims
+    || event.requestContext?.authorizer?.claims
+    || {};
+
+  const groups = claims["cognito:groups"];
+
+  if (Array.isArray(groups)) {
+    return groups.includes("Admins");
+  }
+
+  if (typeof groups === "string") {
+    try {
+      const parsedGroups = JSON.parse(groups);
+
+      if (Array.isArray(parsedGroups)) {
+        return parsedGroups.includes("Admins");
+      }
+
+    } catch (error) {
+      return groups === "Admins";
+    }
+  }
+
+  return false;
+}
+// =========================================
+// GET AUTHENTICATED USER ID
+// =========================================
+
+function getUserSub(event) {
+
+  const claims =
+    event.requestContext?.authorizer?.jwt?.claims
+    || event.requestContext?.authorizer?.claims
+    || {};
+
+  return claims.sub || null;
+}
+
+export const handler = async (event) => {
+
+
+  const method = event.requestContext?.http?.method
+    || event.httpMethod
+    || "GET";
+
+  if (method === "OPTIONS") {
+    return response(200, { message: "CORS OK" });
+  }
+
+  const path = event.rawPath || event.path || "/appointments";
+
+  try {
+
+    // CREATE APPOINTMENT AND RESERVE SLOT
+if (method === "POST") {
+
+  const data = JSON.parse(event.body || "{}");
+
+  if (!data.customerName ||
+      !data.customerEmail ||
+      !data.service ||
+      !data.appointmentDate ||
+      !data.appointmentTime) {
+
+    return response(400, {
+      message: "All appointment fields are required"
+    });
+  }
+
+      const appointmentId = makeId();
+
+      const slotId = makeSlotId(
+        data.appointmentDate,
+        data.appointmentTime
+      );
+
+      const createdAt = new Date().toISOString();
+      const userSub = getUserSub(event);
+
+if (!userSub) {
+  return response(401, {
+    message: "Authentication required"
+  });
+}
+
+      const appointmentItem = {
+        appointmentId: { S: appointmentId },
+        userSub: { S: userSub },
+        customerName: { S: data.customerName },
+        customerEmail: { S: data.customerEmail },
+        service: { S: data.service },
+        appointmentDate: { S: data.appointmentDate },
+        appointmentTime: { S: data.appointmentTime },
+        status: { S: "Pending" },
+        createdAt: { S: createdAt }
+      };
+
+      const slotItem = {
+        slotId: { S: slotId },
+        appointmentId: { S: appointmentId },
+        appointmentDate: { S: data.appointmentDate },
+        appointmentTime: { S: data.appointmentTime }
+      };
+
+      // Save appointment and reserve slot atomically
+      await client.send(new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: TABLE_NAME,
+              Item: appointmentItem,
+              ConditionExpression:
+                "attribute_not_exists(appointmentId)"
+            }
+          },
+          {
+            Put: {
+              TableName: SLOT_TABLE_NAME,
+              Item: slotItem,
+              ConditionExpression:
+                "attribute_not_exists(slotId)"
+            }
+          }
+        ]
+      }));
+
+      // SEND SNS EMAIL NOTIFICATION
+      let notificationSent = false;
+
+      try {
+
+        const emailMessage =
+          "New Netskale Appointment Booking\n\n" +
+          "Customer Name: " + data.customerName + "\n" +
+          "Customer Email: " + data.customerEmail + "\n" +
+          "Service: " + data.service + "\n" +
+          "Appointment Date: " + data.appointmentDate + "\n" +
+          "Appointment Time: " + data.appointmentTime + "\n" +
+          "Status: Pending\n" +
+          "Appointment ID: " + appointmentId;
+
+        await snsClient.send(new PublishCommand({
+          TopicArn: SNS_TOPIC_ARN,
+          Subject: "Netskale - New Appointment Booking",
+          Message: emailMessage
+        }));
+
+        notificationSent = true;
+
+        console.log("SNS notification sent successfully");
+
+      } catch (snsError) {
+
+        console.error(
+          "SNS notification failed:",
+          snsError
+        );
+
+      }
+
+      return response(201, {
+        message: "Appointment created successfully",
+        appointmentId,
+        notificationSent
+      });
+    }
+
+    // GET APPOINTMENTS - ADMIN OR CUSTOMER
+if (method === "GET" && path === "/appointments") {
+
+  const userSub = getUserSub(event);
+
+  if (!userSub) {
+    return response(401, {
+      message: "Authentication required"
+    });
+  }
+
+  // Admins can view all appointments
+  if (isAdmin(event)) {
+
+    const result = await client.send(new ScanCommand({
+      TableName: TABLE_NAME
+    }));
+
+    return response(200, {
+      appointments: result.Items || []
+    });
+  }
+
+  // Customers can view only their own appointments
+  const result = await client.send(new ScanCommand({
+    TableName: TABLE_NAME,
+    FilterExpression: "#userSub = :userSub",
+    ExpressionAttributeNames: {
+      "#userSub": "userSub"
+    },
+    ExpressionAttributeValues: {
+      ":userSub": { S: userSub }
+    }
+  }));
+
+  return response(200, {
+    appointments: result.Items || []
+  });
+}
+
+    // GET SINGLE APPOINTMENT
+    if (method === "GET") {
+
+      const appointmentId =
+        event.pathParameters?.appointmentId;
+
+      if (!appointmentId) {
+        return response(400, {
+          message: "appointmentId is required"
+        });
+      }
+
+      const result = await client.send(new GetItemCommand({
+        TableName: TABLE_NAME,
+        Key: {
+          appointmentId: { S: appointmentId }
+        }
+      }));
+      // Authorization check for single appointment
+if (result.Item) {
+
+  if (!isAdmin(event)) {
+
+    const userSub = getUserSub(event);
+
+    if (!userSub ||
+        result.Item.userSub?.S !== userSub) {
+
+      return response(403, {
+        message: "Access denied"
+      });
+    }
+  }
+}
+
+      return response(200, {
+        appointment: result.Item || null
+      });
+    }
+
+    // UPDATE APPOINTMENT
+    if (method === "PUT") {
+
+        // Admin-only authorization
+  if (!isAdmin(event)) {
+    return response(403, {
+      message: "Admin access required"
+    });
+  }
+
+      const appointmentId =
+        event.pathParameters?.appointmentId;
+
+      if (!appointmentId) {
+        return response(400, {
+          message: "appointmentId is required"
+        });
+      }
+
+      const data = JSON.parse(event.body || "{}");
+      // Validate appointment status
+if (data.status !== undefined &&
+  !["Pending", "Confirmed"].includes(data.status)) {
+
+return response(400, {
+  message: "Status must be Pending or Confirmed"
+});
+}
+
+      // Date and time changes are not allowed
+      // until slot transfer logic is implemented.
+      if (data.appointmentDate !== undefined ||
+          data.appointmentTime !== undefined) {
+
+        return response(400, {
+          message:
+            "Appointment date and time cannot be changed using this update request."
+        });
+      }
+
+      const allowedFields = [
+        "customerName",
+        "customerEmail",
+        "service",
+        "status"
+      ];
+
+      const updates = allowedFields.filter(
+        field => data[field] !== undefined
+      );
+
+      if (updates.length === 0) {
+        return response(400, {
+          message: "No valid fields to update"
+        });
+      }
+
+      const expressionNames = {};
+      const expressionValues = {};
+      const expressions = [];
+
+      updates.forEach((field, index) => {
+
+        const name = "#f" + index;
+        const value = ":v" + index;
+
+        expressionNames[name] = field;
+        expressionValues[value] = {
+          S: String(data[field])
+        };
+
+        expressions.push(name + " = " + value);
+      });
+
+      const result = await client.send(new UpdateItemCommand({
+        TableName: TABLE_NAME,
+        Key: {
+          appointmentId: { S: appointmentId }
+        },
+        UpdateExpression: "SET " + expressions.join(", "),
+        ExpressionAttributeNames: expressionNames,
+        ExpressionAttributeValues: expressionValues,
+        ConditionExpression: "attribute_exists(appointmentId)",
+        ReturnValues: "ALL_NEW"
+      }));
+
+      return response(200, {
+        message: "Appointment updated successfully",
+        appointment: result.Attributes
+      });
+    }
+
+    // DELETE APPOINTMENT AND RELEASE SLOT
+    if (method === "DELETE") {
+
+        // Admin-only authorization
+  if (!isAdmin(event)) {
+    return response(403, {
+      message: "Admin access required"
+    });
+  }
+
+      const appointmentId =
+        event.pathParameters?.appointmentId;
+
+      if (!appointmentId) {
+        return response(400, {
+          message: "appointmentId is required"
+        });
+      }
+
+      const appointmentResult = await client.send(
+        new GetItemCommand({
+          TableName: TABLE_NAME,
+          Key: {
+            appointmentId: { S: appointmentId }
+          }
+        })
+      );
+
+      const appointment = appointmentResult.Item;
+
+      if (!appointment) {
+        return response(404, {
+          message: "Appointment not found"
+        });
+      }
+
+      const appointmentDate =
+        appointment.appointmentDate?.S;
+
+      const appointmentTime =
+        appointment.appointmentTime?.S;
+
+      if (!appointmentDate || !appointmentTime) {
+        return response(400, {
+          message: "Appointment date or time is missing"
+        });
+      }
+
+      const slotId = makeSlotId(
+        appointmentDate,
+        appointmentTime
+      );
+
+      await client.send(new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            Delete: {
+              TableName: TABLE_NAME,
+              Key: {
+                appointmentId: { S: appointmentId }
+              },
+              ConditionExpression:
+                "attribute_exists(appointmentId)"
+            }
+          },
+          {
+            Delete: {
+              TableName: SLOT_TABLE_NAME,
+              Key: {
+                slotId: { S: slotId }
+              },
+              ConditionExpression:
+                "appointmentId = :aid",
+              ExpressionAttributeValues: {
+                ":aid": { S: appointmentId }
+              }
+            }
+          }
+        ]
+      }));
+
+      return response(200, {
+        message: "Appointment deleted and slot released successfully"
+      });
+    }
+
+    return response(404, {
+      message: "Route not found"
+    });
+
+  } catch (error) {
+
+    console.error("Backend error:", error);
+
+    if (error.name === "TransactionCanceledException" ||
+        error.name === "ConditionalCheckFailedException") {
+
+      return response(409, {
+        message:
+          "This appointment slot is already booked or the transaction could not be completed."
+      });
+    }
+
+    return response(500, {
+      message: "Internal server error"
+    });
+  }
+};
