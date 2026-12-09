@@ -1,3 +1,4 @@
+
 import {
   DynamoDBClient,
   GetItemCommand,
@@ -43,16 +44,13 @@ function makeId() {
 function makeSlotId(date, time) {
   return date + "#" + time;
 }
-// =========================================
+
 // ADMIN AUTHORIZATION HELPER
-// =========================================
-
 function isAdmin(event) {
-
   const claims =
-    event.requestContext?.authorizer?.jwt?.claims
-    || event.requestContext?.authorizer?.claims
-    || {};
+    event.requestContext?.authorizer?.jwt?.claims ||
+    event.requestContext?.authorizer?.claims ||
+    {};
 
   const groups = claims["cognito:groups"];
 
@@ -67,7 +65,6 @@ function isAdmin(event) {
       if (Array.isArray(parsedGroups)) {
         return parsedGroups.includes("Admins");
       }
-
     } catch (error) {
       return groups === "Admins";
     }
@@ -75,50 +72,47 @@ function isAdmin(event) {
 
   return false;
 }
-// =========================================
+
 // GET AUTHENTICATED USER ID
-// =========================================
-
 function getUserSub(event) {
-
   const claims =
-    event.requestContext?.authorizer?.jwt?.claims
-    || event.requestContext?.authorizer?.claims
-    || {};
+    event.requestContext?.authorizer?.jwt?.claims ||
+    event.requestContext?.authorizer?.claims ||
+    {};
 
   return claims.sub || null;
 }
 
 export const handler = async (event) => {
-
-
-  const method = event.requestContext?.http?.method
-    || event.httpMethod
-    || "GET";
+  const method =
+    event.requestContext?.http?.method ||
+    event.httpMethod ||
+    "GET";
 
   if (method === "OPTIONS") {
-    return response(200, { message: "CORS OK" });
+    return response(200, {
+      message: "CORS OK"
+    });
   }
 
   const path = event.rawPath || event.path || "/appointments";
 
   try {
-
     // CREATE APPOINTMENT AND RESERVE SLOT
-if (method === "POST") {
+    if (method === "POST") {
+      const data = JSON.parse(event.body || "{}");
 
-  const data = JSON.parse(event.body || "{}");
-
-  if (!data.customerName ||
-      !data.customerEmail ||
-      !data.service ||
-      !data.appointmentDate ||
-      !data.appointmentTime) {
-
-    return response(400, {
-      message: "All appointment fields are required"
-    });
-  }
+      if (
+        !data.customerName ||
+        !data.customerEmail ||
+        !data.service ||
+        !data.appointmentDate ||
+        !data.appointmentTime
+      ) {
+        return response(400, {
+          message: "All appointment fields are required"
+        });
+      }
 
       const appointmentId = makeId();
 
@@ -130,11 +124,11 @@ if (method === "POST") {
       const createdAt = new Date().toISOString();
       const userSub = getUserSub(event);
 
-if (!userSub) {
-  return response(401, {
-    message: "Authentication required"
-  });
-}
+      if (!userSub) {
+        return response(401, {
+          message: "Authentication required"
+        });
+      }
 
       const appointmentItem = {
         appointmentId: { S: appointmentId },
@@ -155,7 +149,7 @@ if (!userSub) {
         appointmentTime: { S: data.appointmentTime }
       };
 
-      // Save appointment and reserve slot atomically
+      // SAVE APPOINTMENT AND RESERVE SLOT ATOMICALLY
       await client.send(new TransactWriteItemsCommand({
         TransactItems: [
           {
@@ -181,7 +175,6 @@ if (!userSub) {
       let notificationSent = false;
 
       try {
-
         const emailMessage =
           "New Netskale Appointment Booking\n\n" +
           "Customer Name: " + data.customerName + "\n" +
@@ -201,14 +194,11 @@ if (!userSub) {
         notificationSent = true;
 
         console.log("SNS notification sent successfully");
-
       } catch (snsError) {
-
         console.error(
           "SNS notification failed:",
           snsError
         );
-
       }
 
       return response(201, {
@@ -219,48 +209,45 @@ if (!userSub) {
     }
 
     // GET APPOINTMENTS - ADMIN OR CUSTOMER
-if (method === "GET" && path === "/appointments") {
+    if (method === "GET" && path === "/appointments") {
+      const userSub = getUserSub(event);
 
-  const userSub = getUserSub(event);
+      if (!userSub) {
+        return response(401, {
+          message: "Authentication required"
+        });
+      }
 
-  if (!userSub) {
-    return response(401, {
-      message: "Authentication required"
-    });
-  }
+      // ADMINS CAN VIEW ALL APPOINTMENTS
+      if (isAdmin(event)) {
+        const result = await client.send(new ScanCommand({
+          TableName: TABLE_NAME
+        }));
 
-  // Admins can view all appointments
-  if (isAdmin(event)) {
+        return response(200, {
+          appointments: result.Items || []
+        });
+      }
 
-    const result = await client.send(new ScanCommand({
-      TableName: TABLE_NAME
-    }));
+      // CUSTOMERS CAN VIEW ONLY THEIR OWN APPOINTMENTS
+      const result = await client.send(new ScanCommand({
+        TableName: TABLE_NAME,
+        FilterExpression: "#userSub = :userSub",
+        ExpressionAttributeNames: {
+          "#userSub": "userSub"
+        },
+        ExpressionAttributeValues: {
+          ":userSub": { S: userSub }
+        }
+      }));
 
-    return response(200, {
-      appointments: result.Items || []
-    });
-  }
-
-  // Customers can view only their own appointments
-  const result = await client.send(new ScanCommand({
-    TableName: TABLE_NAME,
-    FilterExpression: "#userSub = :userSub",
-    ExpressionAttributeNames: {
-      "#userSub": "userSub"
-    },
-    ExpressionAttributeValues: {
-      ":userSub": { S: userSub }
+      return response(200, {
+        appointments: result.Items || []
+      });
     }
-  }));
-
-  return response(200, {
-    appointments: result.Items || []
-  });
-}
 
     // GET SINGLE APPOINTMENT
     if (method === "GET") {
-
       const appointmentId =
         event.pathParameters?.appointmentId;
 
@@ -276,22 +263,22 @@ if (method === "GET" && path === "/appointments") {
           appointmentId: { S: appointmentId }
         }
       }));
-      // Authorization check for single appointment
-if (result.Item) {
 
-  if (!isAdmin(event)) {
+      // AUTHORIZATION CHECK FOR SINGLE APPOINTMENT
+      if (result.Item) {
+        if (!isAdmin(event)) {
+          const userSub = getUserSub(event);
 
-    const userSub = getUserSub(event);
-
-    if (!userSub ||
-        result.Item.userSub?.S !== userSub) {
-
-      return response(403, {
-        message: "Access denied"
-      });
-    }
-  }
-}
+          if (
+            !userSub ||
+            result.Item.userSub?.S !== userSub
+          ) {
+            return response(403, {
+              message: "Access denied"
+            });
+          }
+        }
+      }
 
       return response(200, {
         appointment: result.Item || null
@@ -300,13 +287,12 @@ if (result.Item) {
 
     // UPDATE APPOINTMENT
     if (method === "PUT") {
-
-        // Admin-only authorization
-  if (!isAdmin(event)) {
-    return response(403, {
-      message: "Admin access required"
-    });
-  }
+      // ADMIN-ONLY AUTHORIZATION
+      if (!isAdmin(event)) {
+        return response(403, {
+          message: "Admin access required"
+        });
+      }
 
       const appointmentId =
         event.pathParameters?.appointmentId;
@@ -318,20 +304,23 @@ if (result.Item) {
       }
 
       const data = JSON.parse(event.body || "{}");
-      // Validate appointment status
-if (data.status !== undefined &&
-  !["Pending", "Confirmed"].includes(data.status)) {
 
-return response(400, {
-  message: "Status must be Pending or Confirmed"
-});
-}
+      // VALIDATE APPOINTMENT STATUS
+      if (
+        data.status !== undefined &&
+        !["Pending", "Confirmed"].includes(data.status)
+      ) {
+        return response(400, {
+          message: "Status must be Pending or Confirmed"
+        });
+      }
 
-      // Date and time changes are not allowed
-      // until slot transfer logic is implemented.
-      if (data.appointmentDate !== undefined ||
-          data.appointmentTime !== undefined) {
-
+      // DATE AND TIME CHANGES ARE NOT ALLOWED
+      // UNTIL SLOT TRANSFER LOGIC IS IMPLEMENTED
+      if (
+        data.appointmentDate !== undefined ||
+        data.appointmentTime !== undefined
+      ) {
         return response(400, {
           message:
             "Appointment date and time cannot be changed using this update request."
@@ -360,7 +349,6 @@ return response(400, {
       const expressions = [];
 
       updates.forEach((field, index) => {
-
         const name = "#f" + index;
         const value = ":v" + index;
 
@@ -390,16 +378,8 @@ return response(400, {
       });
     }
 
-    // DELETE APPOINTMENT AND RELEASE SLOT
+    // DELETE OR CANCEL APPOINTMENT
     if (method === "DELETE") {
-
-        // Admin-only authorization
-  if (!isAdmin(event)) {
-    return response(403, {
-      message: "Admin access required"
-    });
-  }
-
       const appointmentId =
         event.pathParameters?.appointmentId;
 
@@ -409,6 +389,7 @@ return response(400, {
         });
       }
 
+      // GET APPOINTMENT DETAILS
       const appointmentResult = await client.send(
         new GetItemCommand({
           TableName: TABLE_NAME,
@@ -423,6 +404,25 @@ return response(400, {
       if (!appointment) {
         return response(404, {
           message: "Appointment not found"
+        });
+      }
+
+      // CHECK WHETHER REQUESTER IS ADMIN OR APPOINTMENT OWNER
+      const admin = isAdmin(event);
+      const userSub = getUserSub(event);
+
+      if (!admin && !userSub) {
+        return response(401, {
+          message: "Authentication required"
+        });
+      }
+
+      if (
+        !admin &&
+        appointment.userSub?.S !== userSub
+      ) {
+        return response(403, {
+          message: "You can only cancel your own appointments"
         });
       }
 
@@ -443,16 +443,75 @@ return response(400, {
         appointmentTime
       );
 
+      // ADMIN: PERMANENTLY DELETE APPOINTMENT AND RELEASE SLOT
+      if (admin) {
+        await client.send(new TransactWriteItemsCommand({
+          TransactItems: [
+            {
+              Delete: {
+                TableName: TABLE_NAME,
+                Key: {
+                  appointmentId: { S: appointmentId }
+                },
+                ConditionExpression:
+                  "attribute_exists(appointmentId)"
+              }
+            },
+            {
+              Delete: {
+                TableName: SLOT_TABLE_NAME,
+                Key: {
+                  slotId: { S: slotId }
+                },
+                ConditionExpression:
+                  "appointmentId = :aid",
+                ExpressionAttributeValues: {
+                  ":aid": { S: appointmentId }
+                }
+              }
+            }
+          ]
+        }));
+
+        return response(200, {
+          message:
+            "Appointment deleted and slot released successfully"
+        });
+      }
+
+      // CUSTOMER: ALLOW CANCELLATION ONLY FOR ACTIVE APPOINTMENTS
+      const currentStatus =
+        appointment.status?.S || "Pending";
+
+      if (
+        !["Pending", "Confirmed"].includes(currentStatus)
+      ) {
+        return response(409, {
+          message: "This appointment cannot be cancelled"
+        });
+      }
+
+      // UPDATE STATUS AND RELEASE SLOT ATOMICALLY
       await client.send(new TransactWriteItemsCommand({
         TransactItems: [
           {
-            Delete: {
+            Update: {
               TableName: TABLE_NAME,
               Key: {
                 appointmentId: { S: appointmentId }
               },
+              UpdateExpression: "SET #status = :cancelled",
               ConditionExpression:
-                "attribute_exists(appointmentId)"
+                "userSub = :userSub AND (#status = :pending OR #status = :confirmed)",
+              ExpressionAttributeNames: {
+                "#status": "status"
+              },
+              ExpressionAttributeValues: {
+                ":cancelled": { S: "Cancelled" },
+                ":userSub": { S: userSub },
+                ":pending": { S: "Pending" },
+                ":confirmed": { S: "Confirmed" }
+              }
             }
           },
           {
@@ -472,7 +531,8 @@ return response(400, {
       }));
 
       return response(200, {
-        message: "Appointment deleted and slot released successfully"
+        message:
+          "Appointment cancelled and slot released successfully"
       });
     }
 
@@ -481,12 +541,12 @@ return response(400, {
     });
 
   } catch (error) {
-
     console.error("Backend error:", error);
 
-    if (error.name === "TransactionCanceledException" ||
-        error.name === "ConditionalCheckFailedException") {
-
+    if (
+      error.name === "TransactionCanceledException" ||
+      error.name === "ConditionalCheckFailedException"
+    ) {
       return response(409, {
         message:
           "This appointment slot is already booked or the transaction could not be completed."

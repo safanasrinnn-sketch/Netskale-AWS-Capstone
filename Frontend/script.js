@@ -50,8 +50,7 @@ const COGNITO_DOMAIN =
 const COGNITO_CLIENT_ID =
     "4cud8g9egar4kk4p6krepa2ov5";
 
-const REDIRECT_URI =
-    "https://dky1duf17k6pc.cloudfront.net";
+const REDIRECT_URI = window.location.origin;
 
 // =========================================
 // AUTHENTICATION TOKEN
@@ -579,7 +578,7 @@ async function loadAppointments() {
 
         });
 
-        ();
+        displayAppointments();
 
     } catch (error) {
 
@@ -649,25 +648,29 @@ function displayAppointments() {
 
         let actionHTML = "—";
 
-        if (adminUser) {
+if (adminUser) {
 
-            actionHTML = `
+    actionHTML = `
 
-                <button
+        ${appointment.status === "Pending" ? `
+            <button
+                type="button"
+                class="confirm-btn"
+                data-confirm="${escapeHTML(appointment.id)}">
+                Confirm
+            </button>
+        ` : ""}
 
-                    type="button"
+        <button
+            type="button"
+            class="cancel-btn"
+            data-cancel="${escapeHTML(appointment.id)}">
+            Delete
+        </button>
 
-                    class="cancel-btn"
+    `;
 
-                    data-cancel="${escapeHTML(appointment.id)}">
-
-                    Delete
-
-                </button>
-
-            `;
-
-        }
+}
 
         tableHTML += `
 
@@ -909,7 +912,64 @@ bookingForm.addEventListener("submit", async function (event) {
 
 appointmentsList.addEventListener("click", async function (event) {
 
-    const cancelButton = event.target.closest("[data-cancel]");
+    const confirmButton = event.target.closest("[data-confirm]");
+
+    if (confirmButton) {
+
+        const appointmentId = confirmButton.dataset.confirm;
+
+        const approved = window.confirm(
+            "Are you sure you want to confirm this appointment?"
+        );
+
+        if (!approved) {
+            return;
+        }
+
+        try {
+
+            confirmButton.disabled = true;
+
+            const response = await apiFetch(
+                API_BASE_URL + "/appointments/" +
+                encodeURIComponent(appointmentId),
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        status: "Confirmed"
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || "Appointment confirmation failed"
+                );
+            }
+
+            alert("Appointment confirmed successfully!");
+
+            await loadAppointments();
+
+        } catch (error) {
+
+            console.error("Confirmation error:", error);
+
+            alert("Unable to confirm appointment. Please try again.");
+
+            confirmButton.disabled = false;
+
+        }
+
+        return;
+    }
+
+const cancelButton = event.target.closest("[data-cancel]");
 
     if (!cancelButton) {
 

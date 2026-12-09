@@ -8,8 +8,11 @@ resource "aws_apigatewayv2_api" "netskale" {
     allow_credentials = false
     allow_headers     = ["content-type", "authorization"]
     allow_methods     = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
-    allow_origins     = ["https://dky1duf17k6pc.cloudfront.net"]
-    max_age           = 300
+    allow_origins = [
+      "https://dky1duf17k6pc.cloudfront.net",
+      "http://localhost:8080"
+    ]
+    max_age = 300
   }
 
   lifecycle {
