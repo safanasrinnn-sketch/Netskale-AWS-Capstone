@@ -1,3 +1,4 @@
+
 resource "aws_dynamodb_table" "appointments" {
   name         = "NetskaleAppointments"
   billing_mode = "PAY_PER_REQUEST"
@@ -6,6 +7,24 @@ resource "aws_dynamodb_table" "appointments" {
   attribute {
     name = "appointmentId"
     type = "S"
+  }
+
+  # Customer-specific appointment lookup
+  attribute {
+    name = "userSub"
+    type = "S"
+  }
+
+  attribute {
+    name = "createdAt"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "UserAppointmentsIndex"
+    hash_key        = "userSub"
+    range_key       = "createdAt"
+    projection_type = "ALL"
   }
 
   lifecycle {

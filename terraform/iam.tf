@@ -44,7 +44,10 @@ resource "aws_iam_policy" "appointments_access" {
           "dynamodb:Query",
           "dynamodb:TransactWriteItems"
         ]
-        Resource = "arn:aws:dynamodb:ap-southeast-2:191772669893:table/NetskaleAppointments"
+        Resource = [
+          "arn:aws:dynamodb:ap-southeast-2:191772669893:table/NetskaleAppointments",
+          "arn:aws:dynamodb:ap-southeast-2:191772669893:table/NetskaleAppointments/index/*"
+        ]
       },
       {
         Sid    = "NetskaleAppointmentSlotsAccess"

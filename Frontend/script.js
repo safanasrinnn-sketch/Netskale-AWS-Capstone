@@ -530,24 +530,21 @@ function getDynamoValue(attribute) {
 // FETCH APPOINTMENTS
 // =========================================
 
+
 async function loadAppointments() {
+
 
     try {
 
         const response = await apiFetch(
-
             API_BASE_URL + "/appointments"
-
         );
 
         if (!response.ok) {
 
             throw new Error(
-
                 "Failed to load appointments. HTTP " +
-
                 response.status
-
             );
 
         }
@@ -584,13 +581,12 @@ async function loadAppointments() {
 
         console.error("AWS loading error:", error);
 
-        appointmentsList.innerHTML =
-
-            '<p class="empty-message">' +
-
-            'Unable to load appointments from AWS.' +
-
-            '</p>';
+        if (appointmentsList) {
+            appointmentsList.innerHTML =
+                '<p class="empty-message">' +
+                'Unable to load appointments from AWS.' +
+                '</p>';
+        }
 
         appointments = [];
 
@@ -670,8 +666,23 @@ if (adminUser) {
 
     `;
 
-}
+} else if (
+    appointment.status === "Pending" ||
+    appointment.status === "Confirmed"
+) {
 
+    actionHTML = `
+
+        <button
+            type="button"
+            class="cancel-btn"
+            data-customer-cancel="${escapeHTML(appointment.id)}">
+            Cancel Booking
+        </button>
+
+    `;
+
+}
         tableHTML += `
 
             <tr>
@@ -781,6 +792,16 @@ function updateDashboard() {
 bookingForm.addEventListener("submit", async function (event) {
 
     event.preventDefault();
+    // Prevent Admin accounts from booking appointments
+    if (isAdminUser()) {
+
+        bookingMessage.textContent =
+            "Admin accounts cannot book appointments. Please log in using a Customer account to book an appointment.";
+
+        bookingMessage.style.color = "#b91c1c";
+
+        return;
+    }
 
     const name = document.getElementById("customerName").value.trim();
 
@@ -911,6 +932,61 @@ bookingForm.addEventListener("submit", async function (event) {
 // =========================================
 
 appointmentsList.addEventListener("click", async function (event) {
+
+    // CUSTOMER: Cancel booking without deleting its history
+    const customerCancelButton = event.target.closest("[data-customer-cancel]");
+
+    if (customerCancelButton) {
+
+        const appointmentId = customerCancelButton.dataset.customerCancel;
+
+        const approved = window.confirm(
+            "Are you sure you want to cancel this appointment?"
+        );
+
+        if (!approved) {
+            return;
+        }
+
+        try {
+
+            customerCancelButton.disabled = true;
+
+            const response = await apiFetch(
+                API_BASE_URL + "/appointments/" +
+                encodeURIComponent(appointmentId) + "/cancel",
+                {
+                    method: "POST"
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.message || "Appointment cancellation failed"
+                );
+            }
+
+            alert("Your appointment has been cancelled successfully!");
+
+            await loadAppointments();
+
+        } catch (error) {
+
+            console.error("Customer cancellation error:", error);
+
+            alert(
+                error.message ||
+                "Unable to cancel appointment. Please try again."
+            );
+
+            customerCancelButton.disabled = false;
+
+        }
+
+        return;
+    }
 
     const confirmButton = event.target.closest("[data-confirm]");
 

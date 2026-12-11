@@ -108,6 +108,36 @@ resource "aws_apigatewayv2_integration" "delete_appointment" {
   }
 }
 
+# Customer Appointment Cancellation Lambda Integration
+resource "aws_apigatewayv2_integration" "cancel_appointment" {
+  api_id                 = aws_apigatewayv2_api.netskale.id
+  integration_type       = "AWS_PROXY"
+  integration_method     = "POST"
+  integration_uri        = aws_lambda_function.appointment_api.arn
+  connection_type        = "INTERNET"
+  payload_format_version = "2.0"
+  timeout_milliseconds   = 30000
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+
+# Availability Lambda Integration
+resource "aws_apigatewayv2_integration" "get_availability" {
+  api_id                 = aws_apigatewayv2_api.netskale.id
+  integration_type       = "AWS_PROXY"
+  integration_method     = "POST"
+  integration_uri        = aws_lambda_function.appointment_api.arn
+  connection_type        = "INTERNET"
+  payload_format_version = "2.0"
+  timeout_milliseconds   = 30000
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
 # API Routes
 resource "aws_apigatewayv2_route" "get_appointment" {
   api_id             = aws_apigatewayv2_api.netskale.id
@@ -169,6 +199,32 @@ resource "aws_apigatewayv2_route" "delete_appointment" {
   }
 }
 
+# Customer Appointment Cancellation API Route
+resource "aws_apigatewayv2_route" "cancel_appointment" {
+  api_id             = aws_apigatewayv2_api.netskale.id
+  route_key          = "POST /appointments/{appointmentId}/cancel"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
+  target             = "integrations/${aws_apigatewayv2_integration.cancel_appointment.id}"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+
+# Availability API Route
+resource "aws_apigatewayv2_route" "get_availability" {
+  api_id             = aws_apigatewayv2_api.netskale.id
+  route_key          = "GET /availability"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
+  target             = "integrations/${aws_apigatewayv2_integration.get_availability.id}"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
 # Default Stage
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.netskale.id
